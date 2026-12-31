@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AEGIS — Vehicle Damage Diagnostics Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{
+  --ink:#0b1220;          /* deep blueprint ink */
+  --ink-2:#0f1a2e;
+  --panel:#111d33;
+  --panel-2:#16233d;
+  --line:#22344f;
+  --line-soft:#1a2842;
+  --fog:#8ea3c4;          /* muted body */
+  --fog-2:#5f74a0; /* placeholder, overwritten below */
+  --paper:#e8eefb;        /* near-white text */
+  --signal:#ffb020;       /* detection amber */
+  --spectrum:#38e1c8;     /* frequency cyan */
+  --alert:#ff5d6c;        /* review/abstain */
+  --ok:#4ade80;
+  --grid:rgba(56,225,200,.06);
+  --radius:14px;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --disp:'Space Grotesk',system-ui,sans-serif;
+  --body:'Inter',system-ui,sans-serif;
+}
+:root{--fog-2:#4b5f85}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--ink);color:var(--paper);
+  font-family:var(--body);line-height:1.55;
+  background-image:
+    linear-gradient(var(--grid) 1px,transparent 1px),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:34px 34px;
+}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+h1,h2,h3{font-family:var(--disp);font-weight:600;letter-spacing:-.01em;margin:0}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--spectrum)}
+.muted{color:var(--fog)}
+button{font-family:var(--body);cursor:pointer}
+.mono{font-family:var(--mono)}
+
+/* ---------- top bar ---------- */
+.topbar{position:sticky;top:0;z-index:40;backdrop-filter:blur(10px);
+  background:rgba(11,18,32,.82);border-bottom:1px solid var(--line)}
+.topbar .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .glyph{width:30px;height:30px;position:relative}
+.brand .name{font-family:var(--disp);font-weight:700;font-size:18px;letter-spacing:.02em}
+.brand .name b{color:var(--signal)}
+.tag-pill{font-family:var(--mono);font-size:10px;letter-spacing:.15em;color:var(--fog);
+  border:1px solid var(--line);padding:3px 8px;border-radius:20px}
+.nav{display:flex;gap:26px;font-size:14px}
+.nav a{color:var(--fog);text-decoration:none;transition:.2s}
+.nav a:hover{color:var(--paper)}
+.livedot{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;color:var(--ok)}
+.livedot i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(74,222,128,.6);animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(74,222,128,.5)}70%{box-shadow:0 0 0 7px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+
+/* ---------- hero ---------- */
+.hero{padding:64px 0 30px;position:relative;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:40px;align-items:center}
+.hero h1{font-size:clamp(34px,5vw,58px);line-height:1.02;font-weight:700}
+.hero h1 .accent{color:var(--signal)}
+.hero .sub{margin:20px 0 26px;font-size:17px;color:var(--fog);max-width:44ch}
+.stat-row{display:flex;gap:26px;flex-wrap:wrap;margin-top:24px}
+.stat b{font-family:var(--disp);font-size:26px;display:block;line-height:1}
+.stat span{font-family:var(--mono);font-size:11px;color:var(--fog);letter-spacing:.12em;text-transform:uppercase}
+.cta-row{display:flex;gap:12px;flex-wrap:wrap}
+.btn{border:none;border-radius:10px;padding:13px 20px;font-weight:600;font-size:14px;transition:.18s;display:inline-flex;align-items:center;gap:9px}
+.btn-primary{background:var(--signal);color:#231600}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 10px 30px -12px var(--signal)}
+.btn-ghost{background:transparent;color:var(--paper);border:1px solid var(--line)}
+.btn-ghost:hover{border-color:var(--spectrum);color:var(--spectrum)}
+
+/* spectrum signature */
+.spectrum-card{background:linear-gradient(180deg,var(--panel),var(--ink-2));
+  border:1px solid var(--line);border-radius:18px;padding:20px;position:relative;overflow:hidden}
+.spectrum-card .label{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--fog);text-transform:uppercase;margin-bottom:12px}
+#spectrum{width:100%;height:150px;display:block}
+.spectrum-foot{display:flex;justify-content:space-between;margin-top:12px;font-family:var(--mono);font-size:10px;color:var(--fog-2)}
+
+/* ---------- section shell ---------- */
+section{padding:56px 0;border-top:1px solid var(--line-soft)}
+.sec-head{margin-bottom:28px}
+.sec-head h2{font-size:clamp(24px,3.2vw,34px);margin-top:8px}
+.sec-head p{color:var(--fog);max-width:60ch;margin:10px 0 0}
+
+/* ---------- console (upload + result) ---------- */
+.console{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.card h3{font-size:15px;display:flex;align-items:center;gap:9px;margin-bottom:14px}
+.card h3 .idx{font-family:var(--mono);font-size:11px;color:var(--spectrum)}
+
+.drop{border:1.5px dashed var(--line);border-radius:12px;min-height:260px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  text-align:center;padding:24px;transition:.2s;position:relative;overflow:hidden}
+.drop.drag{border-color:var(--signal);background:rgba(255,176,32,.05)}
+.drop svg{opacity:.6}
+.drop .hint{font-size:13px;color:var(--fog)}
+.drop input{display:none}
+.stage-wrap{position:relative;border-radius:12px;overflow:hidden;background:#000;min-height:260px;display:flex;align-items:center;justify-content:center}
+.stage-wrap img{width:100%;display:block}
+.scanline{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--spectrum),transparent);
+  box-shadow:0 0 12px var(--spectrum);top:0;opacity:0}
+.analyzing .scanline{animation:scan 1.1s ease-in-out infinite;opacity:1}
+@keyframes scan{0%{top:2%}100%{top:98%}}
+.view-tabs{display:flex;gap:6px;margin-top:12px}
+.view-tabs button{flex:1;background:var(--panel-2);border:1px solid var(--line);color:var(--fog);
+  border-radius:8px;padding:8px;font-size:12px;font-family:var(--mono);letter-spacing:.06em}
+.view-tabs button.on{color:var(--ink);background:var(--spectrum);border-color:var(--spectrum);font-weight:700}
+.controls{display:flex;gap:10px;margin-top:14px}
+.controls .btn{flex:1;justify-content:center}
+
+/* result panel */
+#resultPanel{min-height:260px}
+.placeholder-r{height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--fog-2);text-align:center}
+.verdict{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:12px;margin-bottom:16px;border:1px solid var(--line)}
+.verdict.ok{background:rgba(74,222,128,.08);border-color:rgba(74,222,128,.35)}
+.verdict.review{background:rgba(255,93,108,.08);border-color:rgba(255,93,108,.4)}
+.verdict .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.verdict.ok .dot{background:var(--ok)}
+.verdict.review .dot{background:var(--alert)}
+.verdict .txt b{font-family:var(--disp);font-size:18px;display:block}
+.verdict .txt span{font-size:12px;color:var(--fog)}
+.verdict .conf{margin-left:auto;text-align:right}
+.verdict .conf b{font-family:var(--mono);font-size:22px}
+.verdict .conf span{font-family:var(--mono);font-size:9px;color:var(--fog);letter-spacing:.14em;display:block}
+
+.bar{margin:11px 0}
+.bar .top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px}
+.bar .top .pct{font-family:var(--mono);color:var(--fog)}
+.bar .track{height:9px;background:var(--panel-2);border-radius:6px;overflow:hidden}
+.bar .fill{height:100%;width:0;border-radius:6px;transition:width .9s cubic-bezier(.2,.9,.2,1)}
+
+.setline{margin-top:16px;padding-top:14px;border-top:1px solid var(--line-soft)}
+.setline .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--spectrum);margin-bottom:8px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-family:var(--mono);font-size:12px;padding:6px 11px;border-radius:20px;border:1px solid var(--spectrum);color:var(--spectrum);background:rgba(56,225,200,.08)}
+.metaline{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:var(--mono);font-size:11px;color:var(--fog)}
+.metaline b{color:var(--paper)}
+
+/* feedback + actions */
+.actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.actions .btn{flex:1;justify-content:center;min-width:130px}
+.fb{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);display:none}
+.fb.show{display:block}
+.fb select{width:100%;margin:8px 0;background:var(--ink-2);color:var(--paper);border:1px solid var(--line);border-radius:8px;padding:9px;font-family:var(--body)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(120px);
+  background:var(--panel);border:1px solid var(--spectrum);color:var(--paper);padding:13px 20px;border-radius:10px;
+  font-size:14px;box-shadow:0 20px 50px -20px #000;transition:.35s;z-index:80;display:flex;gap:10px;align-items:center}
+.toast.show{transform:translateX(-50%) translateY(0)}
+
+/* ---------- feature grid ---------- */
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.feat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;transition:.2s}
+.feat:hover{border-color:var(--spectrum);transform:translateY(-3px)}
+.feat .ico{width:38px;height:38px;border-radius:10px;background:rgba(56,225,200,.1);display:flex;align-items:center;justify-content:center;margin-bottom:14px}
+.feat h3{font-size:16px;margin-bottom:7px}
+.feat p{font-size:13.5px;color:var(--fog);margin:0}
+.feat .k{font-family:var(--mono);font-size:10px;color:var(--signal);letter-spacing:.1em;display:block;margin-top:12px}
+
+/* ---------- dashboard ---------- */
+.dash{display:grid;grid-template-columns:1.3fr 1fr;gap:18px}
+.dash .card{padding:22px}
+.dash canvas{max-height:230px}
+.health{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.hcell{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:14px}
+.hcell .n{font-family:var(--disp);font-size:24px}
+.hcell .l{font-family:var(--mono);font-size:10px;color:var(--fog);letter-spacing:.1em;text-transform:uppercase;margin-top:2px}
+.hcell .n.g{color:var(--ok)} .hcell .n.a{color:var(--signal)} .hcell .n.c{color:var(--spectrum)}
+
+/* audit log */
+.logtable{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px;margin-top:8px}
+.logtable th{text-align:left;color:var(--fog);font-weight:500;padding:9px 10px;border-bottom:1px solid var(--line);letter-spacing:.08em;font-size:10px;text-transform:uppercase}
+.logtable td{padding:9px 10px;border-bottom:1px solid var(--line-soft);color:var(--paper)}
+.badge{padding:2px 8px;border-radius:12px;font-size:10px}
+.badge.ok{background:rgba(74,222,128,.14);color:var(--ok)}
+.badge.rev{background:rgba(255,93,108,.14);color:var(--alert)}
+
+/* ---------- pipeline ---------- */
+.pipe{display:flex;gap:0;flex-wrap:wrap;counter-reset:step}
+.step{flex:1;min-width:150px;padding:20px;border:1px solid var(--line);border-right:none;position:relative;background:var(--panel)}
+.step:last-child{border-right:1px solid var(--line);border-radius:0 var(--radius) var(--radius) 0}
+.step:first-child{border-radius:var(--radius) 0 0 var(--radius)}
+.step .no{font-family:var(--mono);font-size:11px;color:var(--spectrum)}
+.step h4{font-family:var(--disp);font-size:15px;margin:8px 0 6px}
+.step p{font-size:12.5px;color:var(--fog);margin:0}
+
+footer{border-top:1px solid var(--line);padding:36px 0;text-align:center;color:var(--fog);font-size:13px}
+footer .mono{color:var(--fog-2)}
+
+/* ---------- responsive ---------- */
+@media(max-width:900px){
+  .hero-grid,.console,.dash{grid-template-columns:1fr}
+  .features{grid-template-columns:1fr 1fr}
+  .nav{display:none}
+}
+@media(max-width:560px){
+  .features{grid-template-columns:1fr}
+  .step{border-right:1px solid var(--line);border-radius:var(--radius)!important;margin-bottom:-1px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand">
+      <svg class="glyph" viewBox="0 0 30 30" fill="none">
+        <path d="M15 2 L26 7 V15 C26 22 21 27 15 29 C9 27 4 22 4 15 V7 Z" stroke="#ffb020" stroke-width="1.6"/>
+        <path d="M9 15 h3 l2 -5 2 9 2 -4 h3" stroke="#38e1c8" stroke-width="1.6" fill="none" stroke-linejoin="round"/>
+      </svg>
+      <div>
+        <div class="name">AE<b>GIS</b></div>
+      </div>
+      <span class="tag-pill">FDE · DIAGNOSTICS</span>
+    </div>
+    <nav class="nav">
+      <a href="#console">Console</a>
+      <a href="#features">Capabilities</a>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#dashboard">Model Health</a>
+      <a href="https://github.com/AMEER0801" target="_blank" rel="noopener">GitHub ↗</a>
+      <a href="https://www.linkedin.com/in/mrmma" target="_blank" rel="noopener">LinkedIn ↗</a>
+    </nav>
+    <span class="livedot"><i></i>SYSTEM ONLINE</span>
+  </div>
+</header>
+
+<!-- HERO -->
+<section class="hero" style="border-top:none">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow">Frequency-Domain · Uncertainty-Aware · Human-in-the-loop</p>
+      <h1>Vehicle damage,<br>diagnosed with a <span class="accent">confidence you can audit.</span></h1>
+      <p class="sub">AEGIS pairs a learnable Fourier enhancement front-end with a calibrated model that knows when <em>not</em> to guess — routing uncertain cases to human review instead of faking a verdict.</p>
+      <div class="cta-row">
+        <button class="btn btn-primary" onclick="document.getElementById('console').scrollIntoView()">
+          Run a diagnosis
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="#231600" stroke-width="2"/></svg>
+        </button>
+      </div>
+      <div class="stat-row">
+        <div class="stat"><b>4</b><span>damage classes</span></div>
+        <div class="stat"><b>90%</b><span>conformal coverage</span></div>
+        <div class="stat"><b>~350ms</b><span>per image (app)</span></div>
+        <div class="stat"><b>HITL</b><span>continual learning</span></div>
+      </div>
+    </div>
+    <div class="spectrum-card">
+      <div class="label"><span>FDE · High-Pass Response</span><span id="specHz">f₀ = 60 · α 0.10</span></div>
+      <canvas id="spectrum"></canvas>
+      <div class="spectrum-foot"><span>DC</span><span>MID-BAND</span><span>NYQUIST</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- CONSOLE -->
+<section id="console">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">01 — Live Diagnosis</p>
+      <h2>Diagnostic console</h2>
+      <p>Drop a vehicle photo. The pipeline enhances it in the frequency domain, runs the calibrated model, then reports a prediction set — not just a single guess.</p>
+    </div>
+
+    <div class="console">
+      <!-- LEFT: input -->
+      <div class="card">
+        <h3><span class="idx">IN</span> Capture / upload</h3>
+        <div class="drop" id="drop">
+          <input type="file" id="file" accept="image/*" />
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0l-4 4m4-4l4 4" stroke="#8ea3c4" stroke-width="1.6"/><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" stroke="#8ea3c4" stroke-width="1.6"/></svg>
+          <div>
+            <div style="font-weight:600">Drop image or click to browse</div>
+            <div class="hint">JPG / PNG · or use your phone camera on the same Wi-Fi</div>
+          </div>
+        </div>
+        <div class="stage-wrap" id="stage" style="display:none">
+          <div class="scanline"></div>
+          <img id="preview" alt="input" />
+        </div>
+        <div class="view-tabs" id="viewTabs" style="display:none">
+          <button class="on" data-v="orig">ORIGINAL</button>
+          <button data-v="fde">FDE / HPF</button>
+          <button data-v="cam">GRAD-CAM</button>
+        </div>
+        <div class="controls">
+          <button class="btn btn-primary" id="analyzeBtn" onclick="analyze()" disabled>Analyze damage</button>
+          <button class="btn btn-ghost" onclick="resetConsole()">Clear</button>
+        </div>
+      </div>
+
+      <!-- RIGHT: result -->
+      <div class="card">
+        <h3><span class="idx">OUT</span> Diagnosis report</h3>
+        <div id="resultPanel">
+          <div class="placeholder-r">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="#5f74a0" stroke-width="1.5"/><path d="M20 20l-3.5-3.5" stroke="#5f74a0" stroke-width="1.5"/></svg>
+            <div>Awaiting an image.<br><span class="mono" style="font-size:12px;color:var(--fog-2)">Results, confidence & prediction set appear here.</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">02 — Why it stands out</p>
+      <h2>Not another classifier. A trustworthy system.</h2>
+      <p>Every capability here answers the question a recruiter or an auditor actually asks: <em>can this decision be trusted in production?</em></p>
+    </div>
+    <div class="features">
+      <div class="feat"><div class="ico">🌊</div><h3>Fourier enhancement</h3><p>A learnable Gaussian high-pass front-end (α learned during training) sharpens micro-cracks and scratches before classification.</p><span class="k">DIFFERENTIABLE · GPU-FREE</span></div>
+      <div class="feat"><div class="ico">🎯</div><h3>Conformal prediction</h3><p>Returns a statistically-guaranteed prediction set with 90% coverage — a known, provable error rate instead of a bare softmax number.</p><span class="k">DISTRIBUTION-FREE</span></div>
+      <div class="feat"><div class="ico">🛑</div><h3>Knows when to abstain</h3><p>Low-confidence inputs are flagged “Needs human review” rather than force-fit into a class.</p><span class="k">OPEN-SET AWARE</span></div>
+      <div class="feat"><div class="ico">🔥</div><h3>Grad-CAM explainability</h3><p>Every verdict ships with a heatmap showing which region drove it — audit-ready, not a black box.</p><span class="k">EXPLAINABLE AI</span></div>
+      <div class="feat"><div class="ico">🔁</div><h3>Human-in-the-loop loop</h3><p>User corrections feed a scheduled fine-tune. Corrections are saved for a future retraining cycle.</p><span class="k">ACTIVE LEARNING</span></div>
+      <div class="feat"><div class="ico">📈</div><h3>Drift monitoring</h3><p>Session dashboards show prediction distribution and confidence trends for each browser session.</p><span class="k">MLOPS</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- PIPELINE -->
+<section id="pipeline">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">03 — Under the hood</p>
+      <h2>The diagnosis pipeline</h2>
+      <p>A real sequence, so the numbering means something — each stage feeds the next.</p>
+    </div>
+    <div class="pipe">
+      <div class="step"><span class="no">STAGE 01</span><h4>Ingest &amp; gate</h4><p>Validate the image; a lightweight check rejects non-vehicle inputs early.</p></div>
+      <div class="step"><span class="no">STAGE 02</span><h4>FDE enhance</h4><p>Frequency-domain high-pass amplifies defect texture before the backbone sees it.</p></div>
+      <div class="step"><span class="no">STAGE 03</span><h4>Model inference</h4><p>MobileNetV3 with horizontal-flip test-time augmentation.</p></div>
+      <div class="step"><span class="no">STAGE 04</span><h4>Calibrate</h4><p>Temperature scaling + conformal set turn raw logits into honest confidence.</p></div>
+      <div class="step"><span class="no">STAGE 05</span><h4>Explain &amp; log</h4><p>Grad-CAM, a PDF report, and an audit entry close every case.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- DASHBOARD -->
+<section id="dashboard">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">04 — Production telemetry</p>
+      <h2>Model health &amp; drift</h2>
+      <p>Live-updating as you run diagnoses above — this is the operations view an ML engineer keeps open.</p>
+    </div>
+    <div class="dash">
+      <div class="card">
+        <h3><span class="idx">◷</span> Confidence trend (last 20 cases)</h3>
+        <canvas id="trendChart"></canvas>
+      </div>
+      <div class="card">
+        <h3><span class="idx">◫</span> Prediction distribution</h3>
+        <canvas id="distChart"></canvas>
+      </div>
+    </div>
+
+    <div style="margin-top:18px" class="dash">
+      <div class="card">
+        <h3><span class="idx">▤</span> Audit log</h3>
+        <table class="logtable">
+          <thead><tr><th>Time</th><th>ID</th><th>Verdict</th><th>Conf</th><th>Status</th></tr></thead>
+          <tbody id="logBody">
+            <tr><td colspan="5" style="color:var(--fog-2);text-align:center;padding:22px">No diagnoses yet — run one above.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3><span class="idx">♥</span> Health snapshot</h3>
+        <div class="health">
+          <div class="hcell"><div class="n c">61.4%</div><div class="l">Macro F1 (Real-world test)</div></div>
+          <div class="hcell"><div class="n g">0.022</div><div class="l">Calibration ECE (validation)</div></div>
+          <div class="hcell"><div class="n a" id="reviewRate">0%</div><div class="l">Review rate (session)</div></div>
+          <div class="hcell"><div class="n c" id="caseCount">0</div><div class="l">Cases this session</div></div>
+        </div>
+        <div class="metaline" style="margin-top:16px">
+          <span>Model <b>aegis-mnv3-fde</b></span><span>ver <b>v2.4.0</b></span><span>weights <b>single model</b></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="mono" style="font-size:11px;letter-spacing:.1em">AEGIS · VEHICLE DAMAGE DIAGNOSTICS</div>
+    <p style="margin-top:10px">Built by <b>Mohamed Ameer</b> · M.Tech Project</p>
+    <p style="margin-top:14px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap">
+      <a href="https://github.com/AMEER0801" target="_blank" rel="noopener" style="color:var(--spectrum);text-decoration:none">GitHub ↗</a>
+      <a href="https://www.linkedin.com/in/mrmma" target="_blank" rel="noopener" style="color:var(--spectrum);text-decoration:none">LinkedIn ↗</a>
+    </p>
+    <p class="mono" style="font-size:11px;margin-top:14px;color:var(--fog-2)">Model evaluated on 692 real-world photos · 70.1% accuracy · macro-F1 0.61</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast"><span id="toastMsg"></span></div>
+
+<script>
+/* ==================================================================
+   AEGIS frontend logic
+   Demo mode uses a realistic simulated inference so the page works
+   standalone (perfect for a LinkedIn screen recording).
+   Flip USE_BACKEND to wire it to your local FastAPI server.
+   ================================================================== */
+const USE_BACKEND = true;                     // <-- set true when your API is up
+const BACKEND_URL = "http://localhost:8000/predict";
+
+const CLASSES   = ["Dent","Glass shatter","Scratch","Tire flat"];
+const CLASS_KEY = ["dent","glass_shatter","scratch","tire_flat"];
+const COLORS    = ["#38e1c8","#ffb020","#7aa2ff","#ff8fa3"];
+let currentImageDataURL = null;
+let viewImgs = null;   // real {original,fde,gradcam} data-URLs from backend
+let lastCase = null;   // most recent result (for /feedback + /report)
+let sessionCases = [], reviewCount = 0;
+
+/* ---------- hero spectrum animation ---------- */
+(function(){
+  const c = document.getElementById('spectrum'); const ctx = c.getContext('2d');
+  function size(){ c.width = c.clientWidth*devicePixelRatio; c.height = c.clientHeight*devicePixelRatio; ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);}
+  size(); addEventListener('resize',size);
+  const N=48; let t=0;
+  (function loop(){
+    const w=c.clientWidth,h=c.clientHeight; ctx.clearRect(0,0,w,h);
+    ctx.strokeStyle="rgba(56,225,200,.08)";
+    for(let y=0;y<h;y+=h/4){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+    const bw=w/N;
+    for(let i=0;i<N;i++){
+      const hpf = 1 - Math.exp(-(Math.pow(i-N/2,2))/(2*Math.pow(6,2))); // gaussian HPF shape
+      const amp = hpf*(0.55+0.45*Math.abs(Math.sin(t*0.6 + i*0.35)));
+      const bh = amp*(h-8);
+      const x = i*bw+1;
+      const g = ctx.createLinearGradient(0,h,0,h-bh);
+      g.addColorStop(0,"rgba(56,225,200,.15)"); g.addColorStop(1,"#38e1c8");
+      ctx.fillStyle=g; ctx.fillRect(x,h-bh,bw-2,bh);
+    }
+    t+=0.03; requestAnimationFrame(loop);
+  })();
+})();
+
+/* ---------- upload handling ---------- */
+const drop=document.getElementById('drop'), fileInput=document.getElementById('file');
+drop.addEventListener('click',()=>fileInput.click());
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('drag')});
+drop.addEventListener('dragleave',()=>drop.classList.remove('drag'));
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('drag');if(e.dataTransfer.files[0])handleFile(e.dataTransfer.files[0]);});
+fileInput.addEventListener('change',e=>{if(e.target.files[0])handleFile(e.target.files[0])});
+
+function handleFile(f){
+  const r=new FileReader();
+  r.onload=ev=>{ currentImageDataURL=ev.target.result; showImage(ev.target.result); };
+  r.readAsDataURL(f);
+}
+function showImage(url){
+  viewImgs=null;
+  document.getElementById('preview').src=url;
+  document.getElementById('stage').style.display='flex';
+  document.getElementById('drop').style.display='none';
+  document.getElementById('viewTabs').style.display='flex';
+  document.getElementById('analyzeBtn').disabled=false;
+}
+
+/* sample image (SVG-based synthetic "scratched panel" so no external asset needed) */
+function loadSample(){
+  const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='480' height='320'>
+    <rect width='480' height='320' fill='#2b3a52'/>
+    <rect y='120' width='480' height='120' fill='#33465f'/>
+    <path d='M60 200 Q160 150 300 210 T440 190' stroke='#c9d4e6' stroke-width='3' fill='none' opacity='.85'/>
+    <path d='M80 220 Q180 180 320 235' stroke='#aab7cd' stroke-width='2' fill='none' opacity='.7'/>
+    <circle cx='150' cy='150' r='40' fill='#000' opacity='.12'/>
+    <text x='16' y='30' fill='#8ea3c4' font-family='monospace' font-size='13'>SAMPLE · door panel</text>
+  </svg>`;
+  currentImageDataURL="data:image/svg+xml;base64,"+btoa(svg);
+  showImage(currentImageDataURL);
+  toast("Sample loaded — hit Analyze damage");
+}
+
+/* view tabs (simulate FDE / Grad-CAM with CSS filters) */
+document.getElementById('viewTabs').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  [...document.querySelectorAll('#viewTabs button')].forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  const img=document.getElementById('preview');
+  const v=b.dataset.v;
+  const key={orig:'original',fde:'fde',cam:'gradcam'}[v];
+  if(viewImgs && viewImgs[key]){            // real model outputs from backend
+    img.src=viewImgs[key]; img.style.filter='none'; return;
+  }
+  img.src=currentImageDataURL;              // offline demo: CSS approximation
+  if(v==='orig') img.style.filter='none';
+  if(v==='fde')  img.style.filter='grayscale(1) contrast(2.4) brightness(1.3)';
+  if(v==='cam')  img.style.filter='saturate(2.2) hue-rotate(-25deg) contrast(1.3)';
+});
+
+/* ---------- analyze ---------- */
+async function analyze(){
+  if(!currentImageDataURL) return;
+  const stage=document.getElementById('stage'); stage.classList.add('analyzing');
+  document.getElementById('analyzeBtn').disabled=true;
+  let result;
+  try{
+    result = USE_BACKEND ? await analyzeViaBackend(currentImageDataURL) : await simulateInference();
+    }catch(err){
+      toast("Backend unreachable. Showing SIMULATED result (not a real diagnosis).");
+      result = await simulateInference();
+      result.simulated = true;
+    }
+  stage.classList.remove('analyzing');
+  document.getElementById('analyzeBtn').disabled=false;
+  renderResult(result);
+  logCase(result);
+  updateCharts();
+}
+
+/* real backend hook — consumes backend.py v2 /predict response */
+async function analyzeViaBackend(dataURL){
+  const blob = await (await fetch(dataURL)).blob();
+  const fd = new FormData(); fd.append('file', blob, 'upload.jpg');
+  const res = await fetch(BACKEND_URL,{method:'POST',body:fd});
+  if(!res.ok) throw new Error('backend '+res.status);
+  const j = await res.json();
+  const r = buildResult(j.probs, j.latency_ms || 80);
+  // trust the server's calibrated decisions over the local demo rules
+  if(j.case_id) r.id = j.case_id;
+  if(typeof j.review === 'boolean') r.review = j.review;
+  if(typeof j.confidence === 'number') r.conf = j.confidence;
+  if(typeof j.entropy === 'number') r.entropy = j.entropy;
+  if(Array.isArray(j.conformal_set)) r.set = j.conformal_set;
+  r.images = j.images || null;   // real Original / FDE / Grad-CAM renders
+  return r;
+}
+
+/* simulated inference with realistic behaviour incl. abstention */
+function simulateInference(){
+  return new Promise(res=>{
+    setTimeout(()=>{
+      // random logits, occasionally ambiguous -> triggers review
+      let raw = CLASSES.map(()=>Math.random());
+      const ambiguous = Math.random()<0.28;                 // ~28% land in review
+      if(ambiguous){ raw = raw.map(v=>0.3+v*0.4); }         // flatten -> low max
+      const sum = raw.reduce((a,b)=>a+b,0);
+      const probs = raw.map(v=>v/sum);
+      res(buildResult(probs, 62+Math.floor(Math.random()*45)));
+    }, 1200);
+  });
+}
+
+function buildResult(probs, latency){
+  const idx = probs.indexOf(Math.max(...probs));
+  const conf = probs[idx];
+  const entropy = -probs.reduce((a,p)=>a+(p>0?p*Math.log(p):0),0)/Math.log(CLASSES.length);
+  const review = conf < 0.55 || entropy > 0.85;             // abstain rule
+  // conformal set: include classes until cumulative >= 0.90
+  const order=[...probs.keys()].sort((a,b)=>probs[b]-probs[a]);
+  let cum=0,set=[]; for(const i of order){set.push(i);cum+=probs[i];if(cum>=0.90)break;}
+  return {probs,idx,conf,review,entropy,latency,set,id:'CX-'+Math.random().toString(36).slice(2,7).toUpperCase(),time:new Date()};
+}
+
+function renderResult(r){
+  lastCase = r;
+  viewImgs = r.images || null;
+  const pv=document.getElementById('preview');
+  [...document.querySelectorAll('#viewTabs button')].forEach((x,i)=>x.classList.toggle('on',i===0));
+  if(viewImgs && viewImgs.original){ pv.src=viewImgs.original; pv.style.filter='none'; }
+  const p=document.getElementById('resultPanel');
+  const simBanner = r.simulated
+    ? `<div style="background:rgba(255,176,32,.12);border:1px solid var(--signal);color:var(--signal);padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:13px;font-weight:600">⚠ SIMULATED RESULT — backend offline. Not a real diagnosis.</div>`
+    : '';
+  const verdict = r.review
+    ? `<div class="verdict review"><div class="dot"></div><div class="txt"><b>Needs human review</b><span>Confidence below threshold · routed to review queue</span></div><div class="conf"><b>${(r.conf*100).toFixed(0)}%</b><span>TOP CONF</span></div></div>`
+    : `<div class="verdict ok"><div class="dot"></div><div class="txt"><b>${CLASSES[r.idx]}</b><span>Calibrated verdict · logged to audit trail</span></div><div class="conf"><b>${(r.conf*100).toFixed(0)}%</b><span>CALIBRATED</span></div></div>`;
+  const bars = r.probs.map((v,i)=>`
+    <div class="bar"><div class="top"><span>${CLASSES[i]}</span><span class="pct">${(v*100).toFixed(1)}%</span></div>
+    <div class="track"><div class="fill" style="background:${COLORS[i]}" data-w="${(v*100).toFixed(1)}"></div></div></div>`).join('');
+  const chips = r.set.map(i=>`<span class="chip">${CLASSES[i]}</span>`).join('');
+  p.innerHTML = simBanner + verdict + bars + `
+    <div class="setline"><div class="lbl">Conformal prediction set · 90% coverage</div><div class="chips">${chips}</div></div>
+    <div class="metaline">
+      <span>Case <b>${r.id}</b></span>
+      <span>Latency <b>${r.latency}ms</b></span>
+      <span>Entropy <b>${r.entropy.toFixed(2)}</b></span>
+    </div>
+    <div class="actions">
+      <button class="btn btn-ghost" onclick="toggleFb()">Report wrong verdict</button>
+      <button class="btn btn-primary" onclick="genReport('${r.id}')">Download PDF report</button>
+    </div>
+    <div class="fb" id="fb">
+      <div style="font-size:13px">Correct label — this feeds the retraining queue:</div>
+      <select id="trueClass">${CLASSES.map(c=>`<option>${c}</option>`).join('')}</select>
+      <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitFb()">Submit correction</button>
+    </div>`;
+  // animate bars
+  requestAnimationFrame(()=>{document.querySelectorAll('#resultPanel .fill').forEach(f=>f.style.width=f.dataset.w+'%');});
+}
+function toggleFb(){document.getElementById('fb').classList.toggle('show');}
+async function submitFb(){
+  const key = CLASS_KEY[CLASSES.indexOf(document.getElementById('trueClass').value)];
+  document.getElementById('fb').classList.remove('show');
+  if(USE_BACKEND && lastCase){
+    try{
+      const fd = new FormData();
+      fd.append('case_id', lastCase.id);
+      fd.append('corrected_label', key);
+      const res = await fetch(BACKEND_URL.replace('/predict','/feedback'), {method:'POST', body:fd});
+      if(!res.ok) throw new Error(res.status);
+      const j = await res.json();
+      toast("Correction saved on server → "+j.saved+" · queued for fine-tune");
+    }catch(e){ toast("Feedback failed — is the backend running?"); }
+    return;
+  }
+  toast("Correction saved → corrections/"+key+" · queued for fine-tune (demo mode)");
+}
+function genReport(id){
+  if(USE_BACKEND){ window.open(BACKEND_URL.replace('/predict','/report/'+id), '_blank'); return; }
+  toast("Demo mode — enable USE_BACKEND for the real PDF report");
+}
+
+/* ---------- audit log + health ---------- */
+function logCase(r){
+  sessionCases.push(r); if(r.review) reviewCount++;
+  const body=document.getElementById('logBody');
+  if(sessionCases.length===1) body.innerHTML='';
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td>${r.time.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})}</td>
+    <td>${r.id}</td><td>${r.review?'—':CLASSES[r.idx]}</td>
+    <td>${(r.conf*100).toFixed(0)}%</td>
+    <td><span class="badge ${r.review?'rev':'ok'}">${r.review?'REVIEW':'CLEARED'}</span></td>`;
+  body.prepend(tr);
+  document.getElementById('caseCount').textContent=sessionCases.length;
+  document.getElementById('reviewRate').textContent=Math.round(reviewCount/sessionCases.length*100)+'%';
+}
+
+/* ---------- charts ---------- */
+let trendChart, distChart;
+function initCharts(){
+  if(typeof Chart==='undefined'){console.warn('Chart.js CDN unavailable — dashboard charts disabled');return;}
+  const base={responsive:true,plugins:{legend:{display:false}},
+    scales:{x:{grid:{color:'#1a2842'},ticks:{color:'#5f74a0',font:{family:'JetBrains Mono',size:9}}},
+            y:{grid:{color:'#1a2842'},ticks:{color:'#5f74a0',font:{family:'JetBrains Mono',size:9}}}}};
+  trendChart=new Chart(document.getElementById('trendChart'),{type:'line',
+    data:{labels:[],datasets:[{data:[],borderColor:'#38e1c8',backgroundColor:'rgba(56,225,200,.12)',fill:true,tension:.35,pointRadius:2,borderWidth:2}]},
+    options:{...base,scales:{...base.scales,y:{...base.scales.y,min:0,max:100}}}});
+  distChart=new Chart(document.getElementById('distChart'),{type:'bar',
+    data:{labels:[...CLASSES,'Review'],datasets:[{data:[0,0,0,0,0],backgroundColor:[...COLORS,'#ff5d6c'],borderRadius:6}]},
+    options:base});
+}
+function updateCharts(){
+  if(!trendChart||!distChart) return;
+  const last=sessionCases.slice(-20);
+  trendChart.data.labels=last.map((_,i)=>i+1);
+  trendChart.data.datasets[0].data=last.map(c=>+(c.conf*100).toFixed(0));
+  trendChart.update();
+  const counts=[0,0,0,0,0];
+  sessionCases.forEach(c=>{ if(c.review) counts[4]++; else counts[c.idx]++; });
+  distChart.data.datasets[0].data=counts; distChart.update();
+}
+
+/* ---------- misc ---------- */
+function resetConsole(){
+  currentImageDataURL=null; viewImgs=null;
+  document.getElementById('stage').style.display='none';
+  document.getElementById('viewTabs').style.display='none';
+  document.getElementById('drop').style.display='flex';
+  document.getElementById('analyzeBtn').disabled=true;
+  document.getElementById('preview').style.filter='none';
+  fileInput.value='';
+  document.getElementById('resultPanel').innerHTML=`<div class="placeholder-r">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="#5f74a0" stroke-width="1.5"/><path d="M20 20l-3.5-3.5" stroke="#5f74a0" stroke-width="1.5"/></svg>
+    <div>Awaiting an image.<br><span class="mono" style="font-size:12px;color:var(--fog-2)">Results, confidence & prediction set appear here.</span></div></div>`;
+}
+let toastTimer;
+function toast(msg){
+  const t=document.getElementById('toast');document.getElementById('toastMsg').textContent=msg;
+  t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3200);
+}
+initCharts();
+</script>
+</body>
+</html>

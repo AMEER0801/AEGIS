@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+python-multipart
+torch
+torchvision
+timm
+pillow
+numpy
+matplotlib
+reportlab
+scikit-learn

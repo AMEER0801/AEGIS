@@ -1,0 +1,9 @@
+{
+  "temperature": 0.5426,
+  "qhat": 0.7347,
+  "abstain_conf": 0.75,
+  "abstain_entropy": 0.571,
+  "alpha": 0.1,
+  "n_cal": 1107,
+  "fitted_on": "..\\val"
+}
