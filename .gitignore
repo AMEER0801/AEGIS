@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+weights/
+*.pth
+corrections/
+aegis_audit.db
+assets/*.mp4
+*.zip
+val/
